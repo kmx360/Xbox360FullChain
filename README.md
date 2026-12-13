@@ -1,28 +1,29 @@
 # Xbox 360 USB to hypervisor exploit chain
 
-This repository contains a full hardware agnostic Xbox 360 exploit chain
-that compromises the hypervisor and allows executing unsigned code should
-as the open source Xenon Linux Loader.
+This repository contains a fully hardware-agnostic Xbox 360 exploit chain
+that compromises the hypervisor and allows executing unsigned code,
+such as the open-source Xenon Linux Loader.
 
 ## Kernel exploit
 
-We overflow a thread record in the HFS+ driver (added to support Mac formatted
-iPods lol), to achieve link register compromise and a small rop chain on a system
-threads stack.
+We overflow a thread record in the HFS+ driver (added to support Mac-formatted
+iPods, lol) to achieve link register compromise and a small ROP chain on a
+system thread's stack.
 
-This vulnerability was discovered by me performing a code audit with the motivation
-of chaining to the IPTV session key overflow.
+This vulnerability was discovered by me during a code audit, motivated by
+the goal of chaining it to the IPTV session key overflow.
 
-It was also discovered by [Mena](https://github.com/Pheeeeenom/) with a similar motivation
-after being shared the IPTV session key vector
+It was also discovered by [Mena](https://github.com/Pheeeeenom/), with a similar
+motivation, after the IPTV session key vector was shared with them.
 
 ## Hypervisor exploit
 
-From that rop chain we pivot to a larger rop chain, which exploits an indirect stack
-buffer overflow in the hypervisor inside the HvxIptvSetSessionKey.
+From that ROP chain we pivot to a larger ROP chain, which exploits an indirect
+stack buffer overflow in the hypervisor inside HvxIptvSetSessionKey.
 
-This vulnerability vector was discovered by two people independently in a similar timeframe
-- Me (Mate Kukri) using [AI assisted formal verification](https://github.com/kukrimate/xbox-360-hypervisor-verification)
+This vulnerability vector was discovered by two people independently in a similar
+timeframe:
+- Mate Kukri (me), using [AI-assisted formal verification](https://github.com/kukrimate/xbox-360-hypervisor-verification)
 - [Lander Brandt](https://github.com/landaire/), performing a more traditional code audit using Codex Daybreak
 
 There is a detailed write-up provided by Emma (also known as InvoxiPlayGames):
@@ -30,9 +31,10 @@ There is a detailed write-up provided by Emma (also known as InvoxiPlayGames):
 
 ## Running
 
-Download the attached USB image from the releases page and write it, raw, at a sector level
-to a USB flash drive, e.g. by using the Unix utility `dd` or something like Balena Etcher.
+Download the attached USB image from the releases page and write it raw, at
+the sector level, to a USB flash drive, e.g., using the Unix utility `dd` or
+something like Balena Etcher.
 
 TODO:
 - Make this README better
-- Clean up payload generator and add source code
+- Clean up the payload generator and add source code
