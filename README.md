@@ -35,6 +35,14 @@ Download the attached USB image from the releases page and write it raw, at
 the sector level, to a USB flash drive, e.g., using the Unix utility `dd` or
 something like Balena Etcher.
 
-TODO:
-- Make this README better
-- Clean up the payload generator and add source code
+## Building
+
+Requires `mkfs.hfsplus` (hfsprogs), `guestfish` (libguestfs-tools and
+libguestfs-hfsplus) and python3:
+
+```sh
+python3 make_exploit.py --xell xell-2f.bin --out Xbox360FullChain.img
+```
+
+Write the image raw to the USB disk.  The disk must be the first USB
+mass-storage device (`\Device\Mass0`).
