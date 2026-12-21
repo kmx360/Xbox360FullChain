@@ -22,6 +22,11 @@ AUTH_KEY = 0x104
 PAGE_LARGE_PROTECT = 0x2000_0004  # MEM_LARGE_PAGES | PAGE_READWRITE
 XELL_PATH = b"\\Device\\Mass0\\xell-2f.bin"
 
+# Physical flash is at FLASH_CPU_BASE + its NAND offset.  Both early-boot
+# loaders share the kernel's single 64 KB PCI mapping window.
+FLASH_CPU_BASE = 0xC8000000
+MM_PCI_SPACE_MAPPING_BASE = 0x7FED0000
+
 # IPTV hypervisor image info.
 ATTU_HV_IMAGE_INFO = base64.b64decode(
     "MbnGeTWhDVOMdPppRGwI04uh3GilbreZT0My0AHNm9xVvTQKy1dyiIO+jDFe+BcUwn/Xh3ze0fSxMFCP"
@@ -40,7 +45,7 @@ BLOB_SIZES = {
 }
 
 
-def build_data_segment(base, file_path=XELL_PATH):
+def build_data_segment(base, file_path=XELL_PATH, with_game_region=False):
     out = bytearray()
     A = {}
 
@@ -71,6 +76,14 @@ def build_data_segment(base, file_path=XELL_PATH):
     rec("_old_affinity")
     dw(0)
 
+    if with_game_region:
+        # SECURED_DATA.GAME_REGION, big-endian and region 1.  It cannot be
+        # addressed physically in this stack-resident copy, so the chain
+        # copies it to TEMP_PHYS before calling HvxKeysSetKey.
+        rec("_game_region")
+        out += struct.pack(">H", 1)
+        align(3)
+
     A["_data_segment_end"] = base + len(out)
     return bytes(out), A
 
@@ -90,13 +103,14 @@ class Builder:
         return b"".join(struct.pack(">I", w) for w in self.words)
 
 
-def build_chain_words(DATA):
+def build_chain_words(DATA, xell_flash=None):
     b = Builder()
 
-    # Suspend the boot animation thread.
-    g_rest31(b, ANIP_BOOTANIM_THREAD - LWZ_DISP, GADGETS["mr_r3_r31"])
-    g_mr_r3_r31(b, GADGETS["lwz_r3"], GADGETS["cf_dispatch"])
-    g_cf_dispatch(b, FUNCS["KeSuspendThread"], GADGETS["cf_dispatch"])
+    if xell_flash is None:
+        # Suspend the boot animation thread.
+        g_rest31(b, ANIP_BOOTANIM_THREAD - LWZ_DISP, GADGETS["mr_r3_r31"])
+        g_mr_r3_r31(b, GADGETS["lwz_r3"], GADGETS["cf_dispatch"])
+        g_cf_dispatch(b, FUNCS["KeSuspendThread"], GADGETS["cf_dispatch"])
 
     # Move this thread to hardware thread 0.
     # Preload KeSetAffinityThread's r4/r5 and call GetCurrentThreadR11 through
@@ -151,16 +165,54 @@ def build_chain_words(DATA):
         r8=0x1000,
     )
 
-    # Read xell-2f.bin into the xell page.
-    m_call_func(
-        b,
-        FUNCS["XeKeysReadFile"],
-        r3=DATA["xell_file_path"],
-        r4=XELL_VA,
-        r5=0x40000,
-        r6=0,
-        r7=0,
-    )
+    if xell_flash is None:
+        # Read xell-2f.bin into the xell page.
+        m_call_func(
+            b,
+            FUNCS["XeKeysReadFile"],
+            r3=DATA["xell_file_path"],
+            r4=XELL_VA,
+            r5=0x40000,
+            r6=0,
+            r7=0,
+        )
+    else:
+        # XELL occupies four 64 KB chunks at a fixed flash address.  Each
+        # mapping returns MM_PCI_SPACE_MAPPING_BASE because the chunks are
+        # 64 KB aligned.
+        for off in range(0, 0x40000, 0x10000):
+            m_call_func(
+                b,
+                FUNCS["MmMapPCISpace"],
+                r3=FLASH_CPU_BASE + xell_flash + off,
+            )
+            m_call_func(
+                b,
+                FUNCS["memcpy"],
+                r3=XELL_VA + off,
+                r4=MM_PCI_SPACE_MAPPING_BASE,
+                r5=0x10000,
+            )
+
+    if xell_flash is not None:
+        # The extended key vault and game region are not initialized yet at
+        # the RTC trigger.  HvxKeysSetKey takes a physical source address,
+        # so use the temporary page rather than this stack's unknown PA.
+        m_call_func(b, FUNCS["XeKeysExCreateKeyVault"])
+        m_call_func(
+            b,
+            FUNCS["memcpy"],
+            r3=TEMP_VA,
+            r4=DATA["game_region"],
+            r5=2,
+        )
+        m_call_func(
+            b,
+            FUNCS["HvxKeysSetKey"],
+            r3=0x1003,
+            r4=TEMP_PHYS,
+            r5=2,
+        )
 
     # Copy HV image info.
     m_call_func(
@@ -229,9 +281,13 @@ def build_chain_words(DATA):
     return b
 
 
-def build_data_and_chain(base, file_path=XELL_PATH):
-    """Return the shared data segment and ROP chain for the HFS+ target."""
-    data_bytes, A = build_data_segment(base, file_path)
+def build_data_and_chain(base, file_path=XELL_PATH, xell_flash=None):
+    """Return the shared data segment and ROP chain for one target."""
+    data_bytes, A = build_data_segment(
+        base,
+        file_path,
+        with_game_region=xell_flash is not None,
+    )
     names = [
         "xell_file_path",
         "iptv_hv_image_info",
@@ -239,6 +295,8 @@ def build_data_and_chain(base, file_path=XELL_PATH):
         "iptv_controlled_input",
         "old_affinity",
     ]
+    if xell_flash is not None:
+        names.append("game_region")
     DATA = {name: A["_" + name] for name in names}
-    b = build_chain_words(DATA)
+    b = build_chain_words(DATA, xell_flash=xell_flash)
     return data_bytes, b.to_bytes()
