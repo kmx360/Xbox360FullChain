@@ -46,3 +46,22 @@ python3 make_exploit.py --xell xell-2f.bin --out Xbox360FullChain.img
 
 Write the image raw to the USB disk.  The disk must be the first USB
 mass-storage device (`\Device\Mass0`).
+
+For manufacturing mode, create an otherwise-empty extended key vault with the
+crafted AV key by supplying the target console's 16-byte CPU key:
+
+```sh
+python3 make_extended.py --cpu-key 00112233445566778899AABBCCDDEEFF \
+    --out extended.bin
+```
+
+The output follows the hypervisor's per-console HMAC-SHA1 and RC4 key-vault
+sealing process and cannot be used with a different CPU key.  With that file
+installed on the target's flash filesystem, build the shorter MFG USB chain:
+
+```sh
+python3 make_exploit.py --mfg-mode --xell xell-2f.bin --out mfg.img
+```
+
+The MFG chain uses the key loaded by Phase1 and skips animation suspension,
+ATTU image mapping, and individual extended-key installation.

